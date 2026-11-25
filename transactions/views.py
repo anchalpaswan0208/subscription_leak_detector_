@@ -5,15 +5,16 @@ from rest_framework.parsers import MultiPartParser
 from rest_framework import status
 from django.contrib.auth.models import User
 from rest_framework.permissions import AllowAny
-
+from ml_pipeline.categorize import categorize_merchant
 from ml_pipeline.clean import clean_dataframe
 from ml_pipeline.cluster import apply_clustering
 from ml_pipeline.recurrence import detect_recurring_clusters
 from ml_pipeline.risk_score import score_recurring_clusters, calculate_annual_cost
+from ml_pipeline.recommend import generate_feedback, canonical_name, CATEGORY_OVERRIDE  # NEW
 
 from merchants.models import Merchant
 from .models import Transaction
-from subscriptions.models import Subscription, PriceHistory
+from subscriptions.models import Subscription, PriceHistory, UsageLog  # NEW: UsageLog
 
 
 from rest_framework.authentication import SessionAuthentication
@@ -34,8 +35,6 @@ class UploadStatementView(APIView):
         except Exception as e:
             return Response({"error": f"Could not read CSV: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Figure out which user to save this data under.
-        # (No login flow built yet, so we fall back to the first superuser for now.)
         user = request.user if request.user.is_authenticated else User.objects.filter(is_superuser=True).first()
         if user is None:
             return Response({"error": "No user available to save data under"}, status=status.HTTP_400_BAD_REQUEST)
@@ -67,7 +66,7 @@ class UploadStatementView(APIView):
 
         # --- Save recurring clusters as Subscriptions + price history ---
         results = []
-# Build a lookup of past feedback per merchant name, for this user
+        # Build a lookup of past feedback per merchant name, for this user
         from subscriptions.models import UserFeedback
         from ml_pipeline.risk_score import adjust_score_with_feedback
 
@@ -77,10 +76,21 @@ class UploadStatementView(APIView):
             merchant_name = fb.subscription.merchant.canonical_name
             feedback_lookup.setdefault(merchant_name, []).append(fb.feedback_type)
 
+        # NEW: count subscriptions per category, for the overlap message
+        category_counts = {}
+        for _, r in recurring.iterrows():
+            m = cluster_to_merchant[r["cluster_id"]]
+            cat, _kw = categorize_merchant(m.canonical_name)
+            if cat == "excluded":
+                continue
+            group = CATEGORY_OVERRIDE.get(canonical_name(m.canonical_name), cat)
+            category_counts[group] = category_counts.get(group, 0) + 1
+
         for _, row in recurring.iterrows():
             merchant = cluster_to_merchant[row["cluster_id"]]
-
-            # Map our detected gap into one of the model's frequency choices
+            category, matched_keyword = categorize_merchant(merchant.canonical_name)
+            if category == "excluded":
+                continue  # skip rent, EMI, etc. — not a subscription
             if row["gap_mean_days"] <= 10:
                 frequency = "weekly"
             elif row["gap_mean_days"] <= 45:
@@ -115,6 +125,29 @@ class UploadStatementView(APIView):
                     date=txn["date"].date(),
                 )
 
+            # NEW: --- Automatic feedback ---
+            canon = canonical_name(merchant.canonical_name)
+            fb_category = CATEGORY_OVERRIDE.get(canon, category)
+
+            latest_usage = (UsageLog.objects
+                            .filter(user=user, merchant_name__iexact=canon)
+                            .order_by("-month").first())
+            hours = latest_usage.hours_used if latest_usage else None
+
+            sorted_txns = cluster_txns.sort_values("date")
+            first_amt = float(sorted_txns["amount"].iloc[0])
+            last_amt = float(sorted_txns["amount"].iloc[-1])
+            price_increase_pct = ((last_amt - first_amt) / first_amt * 100) if first_amt > 0 else 0
+
+            auto_feedback = generate_feedback(
+                name=canon,
+                category=fb_category,
+                monthly_cost=float(calculate_annual_cost(row)) / 12,
+                hours_last_30d=hours,
+                price_increase_pct=price_increase_pct,
+                overlap_count=category_counts.get(fb_category, 0),
+            )
+
             results.append({
                 "id": subscription.id,
                 "merchant": merchant.canonical_name,
@@ -122,6 +155,7 @@ class UploadStatementView(APIView):
                 "annual_cost": round(float(calculate_annual_cost(row)), 2),
                 "risk_score": float(adjusted_score),
                 "risk_reasons": row["risk_reasons"] + f" ({adjustment_note})" if adjustment_note != "no prior feedback" else row["risk_reasons"],
+                "auto_feedback": auto_feedback,  # NEW
             })
 
         return Response({"subscriptions": results, "saved": True}, status=status.HTTP_200_OK)

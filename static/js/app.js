@@ -24,15 +24,19 @@ function renderResults(subscriptions) {
 
     subscriptions.forEach((sub, index) => {
         // Subscription card
-      const card = document.createElement('div');
+            const feedbackHtml = (sub.auto_feedback || [])
+            .map(msg => `<p class="auto-feedback">💡 ${msg}</p>`)
+            .join('');
+        const card = document.createElement('div');
         card.className = 'sub-card';
-        card.innerHTML = `
+                card.innerHTML = `
             <div class="sub-info" style="cursor: pointer;">
                 <h3>${sub.merchant}</h3>
                 <p>₹${sub.avg_amount} per charge · ₹${sub.annual_cost}/year · ${sub.risk_reasons}</p>
+                ${feedbackHtml}
             </div>
             <div class="card-actions">
-                <span class="risk-badge ${riskClass(sub.risk_score)}">${Math.round(sub.risk_score * 100)}% risk</span>
+                <span class="risk-badge ${riskClass(sub.risk_score)}">${Math.round(sub.risk_score * 100)}% confidence</span>
                 <button class="feedback-btn confirm-btn" data-id="${sub.id}" data-type="confirmed">Still use it</button>
                 <button class="feedback-btn wrong-btn" data-id="${sub.id}" data-type="cancelled">Want to cancel</button>
             </div>

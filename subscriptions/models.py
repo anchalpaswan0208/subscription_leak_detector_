@@ -44,3 +44,10 @@ class PriceHistory(models.Model):
     subscription = models.ForeignKey(Subscription, on_delete=models.CASCADE)
     amount = models.DecimalField(max_digits=10, decimal_places=2)
     date = models.DateField() 
+
+class UsageLog(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    merchant_name = models.CharField(max_length=200)
+    month = models.DateField()
+    hours_used = models.FloatField(default=0)
+    source = models.CharField(max_length=20, default="synthetic")    

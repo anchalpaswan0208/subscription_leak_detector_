@@ -4,6 +4,8 @@ from rest_framework.permissions import AllowAny
 from .models import Subscription, PriceHistory, UserFeedback
 from rest_framework.parsers import JSONParser
 from django.contrib.auth.models import User
+from rest_framework.authentication import SessionAuthentication
+from rest_framework.permissions import IsAuthenticated
 
 class PriceHistoryView(APIView):
     authentication_classes = []
@@ -24,14 +26,15 @@ class PriceHistoryView(APIView):
         })
 
 
+
 class SubmitFeedbackView(APIView):
-    authentication_classes = []
-    permission_classes = [AllowAny]
+    authentication_classes = [SessionAuthentication]
+    permission_classes = [IsAuthenticated]
     parser_classes = [JSONParser]
 
     def post(self, request, subscription_id):
         try:
-            subscription = Subscription.objects.get(id=subscription_id)
+            subscription = Subscription.objects.get(id=subscription_id, user=request.user)
         except Subscription.DoesNotExist:
             return Response({"error": "Subscription not found"}, status=404)
 
@@ -39,15 +42,12 @@ class SubmitFeedbackView(APIView):
         if feedback_type not in ['confirmed', 'wrong', 'cancelled']:
             return Response({"error": "Invalid feedback_type"}, status=400)
 
-        user = User.objects.filter(is_superuser=True).first()
-
         UserFeedback.objects.create(
             subscription=subscription,
-            user=user,
+            user=request.user,
             feedback_type=feedback_type,
         )
 
-        # If user wants to cancel, update the subscription status too
         if feedback_type == 'cancelled':
             subscription.status = 'cancelled'
             subscription.save()
