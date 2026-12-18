@@ -1,8 +1,10 @@
 venv/
+.venv/
 __pycache__/
 *.pyc
 db.sqlite3
 .env
 *.csv
+!samples/sample_bank_statement.csv
 .ipynb_checkpoints/
 node_modules/

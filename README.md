@@ -67,45 +67,50 @@ Dashboard (templates/dashboard.html + static/js/app.js)
   - Feedback buttons → feed back into future risk scoring
 ```
 
-## Setup & Installation
+## Setup & Installation (Windows)
 
-1. **Clone the repository**
-   ```bash
-   git clone <your-repo-url>
-   cd ghost-subscription-tracker
-   ```
+Python 3.12 is recommended (the project uses Django 5.1). SQLite is the default
+for local development, so no database server or credentials are required.
 
-2. **Create and activate a virtual environment (Python 3.12 recommended)**
-   ```bash
-   py -3.12 -m venv venv
-   venv\Scripts\activate      # Windows
-   ```
+From the repository folder, run:
 
-3. **Install dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python manage.py migrate
+python manage.py runserver
+```
 
-4. **Set up MySQL**
-   - Create a database: `CREATE DATABASE ghost_subscription_tracker CHARACTER SET utf8mb4;`
-   - Update `config/settings.py` → `DATABASES` with your MySQL username/password
+Open `http://127.0.0.1:8000/`, sign up, then log in and upload a CSV with
+`date`, `raw_merchant_text`, and `amount` columns. To use the Django admin,
+create an admin user in another terminal with
+`.\.venv\Scripts\python.exe manage.py createsuperuser`.
 
-5. **Run migrations**
-   ```bash
-   python manage.py migrate
-   ```
+An example synthetic statement is available at
+[`samples/sample_bank_statement.csv`](./samples/sample_bank_statement.csv).
+It contains recurring subscriptions, recurring household bills, and one-off
+purchases for trying the upload and detection flow. The data is fictional.
 
-6. **Create a superuser (for admin access)**
-   ```bash
-   python manage.py createsuperuser
-   ```
+### Optional MySQL configuration
 
-7. **Run the server**
-   ```bash
-   python manage.py runserver
-   ```
+The project can use MySQL by setting environment variables before running
+Django. Create the database first, then in PowerShell set:
 
-8. Visit `http://127.0.0.1:8000/` — sign up, log in, and upload a bank statement CSV to try it out.
+```powershell
+$env:DB_ENGINE = "mysql"
+$env:DB_NAME = "ghost_subscription_tracker"
+$env:DB_USER = "root"
+$env:DB_PASSWORD = "your-local-password"
+$env:DB_HOST = "localhost"
+$env:DB_PORT = "3306"
+```
+
+`DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, and comma-separated `DJANGO_ALLOWED_HOSTS`
+can also be set through the environment. The built-in secret key and debug
+defaults are for local development only; set a private key and disable debug
+before any non-local deployment. Do not commit credentials.
 
 ## Generating Test Data
 
